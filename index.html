@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tobi's Kamin Steuerung</title>
+<link rel="icon" href="data:,">
+<style>
+  :root{
+    --bg:#0b0f12; --panel:#141a1f; --muted:#7aa0b8; --text:#dfffe0; --neon:#00ff7f;
+    --btn-silver:#cfd8e3; --btn-blue:#3aa0ff; --accent:#00ffd0; --danger:#ff5577; --ok:#35ff8a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Trebuchet MS",sans-serif}
+  header{padding:24px 16px 18px;text-align:center;background:linear-gradient(180deg,#0f151b 0%, #0b0f12 100%);
+    border-bottom:1px solid #0f2a2a;position:sticky;top:0;z-index:5}
+  .title{font-family:"Waltograph","Comic Sans MS","Brush Script MT",cursive;font-weight:800;
+    font-size:clamp(26px,5.2vw,44px);color:var(--neon);
+    text-shadow:0 0 8px rgba(0,255,127,.5),0 0 18px rgba(0,255,127,.3);letter-spacing:.5px}
+  .tabs{margin:14px auto 0;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+  .tab{padding:10px 16px;border:none;cursor:pointer;font-weight:700;color:#021318;
+    background:linear-gradient(135deg,var(--btn-silver) 50%,var(--btn-blue) 50%);transform:skew(-10deg);
+    border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,.35),inset 0 2px 6px rgba(255,255,255,.35)}
+  .tab span{display:inline-block;transform:skew(10deg)} .tab.active{outline:2px solid var(--accent)}
+  main{max-width:1200px;margin:18px auto;padding:0 12px}
+  .panel{background:var(--panel);border:1px solid #1e2932;border-radius:16px;padding:16px;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+  .grid{display:grid;gap:16px} .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g3{grid-template-columns:repeat(3,minmax(0,1fr))} @media (max-width:980px){.g2,.g3{grid-template-columns:1fr}}
+  h2{margin:0 0 10px;font-size:20px;color:var(--muted)}
+  .kv{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px dashed #23323b}
+  .kv:first-child{border-top:none}
+  .badge{padding:4px 10px;border-radius:999px;font-size:13px;font-weight:700;background:#0e2326;color:var(--accent);border:1px solid #174a50}
+  .led{width:14px;height:14px;border-radius:50%;box-shadow:0 0 10px currentColor}
+  .led.ok{color:var(--ok)} .led.off{color:#2c3b44}
+  .center{display:flex;align-items:center;justify-content:center}
+  .gauge{position:relative;width:220px;height:130px}
+  canvas{display:block}
+  .kamin-img{max-width:100%;border-radius:12px;border:1px solid #1f2b34}
+  .season{width:100%;border-radius:12px;border:1px solid #1f2b34}
+  .muted{color:#9bb4c2}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+  .col{display:flex;flex-direction:column;gap:8px}
+  .box{padding:10px 12px;background:#0f151a;border:1px solid #1c2a33;border-radius:10px}
+  input[type="number"], input[type="password"], input[type="text"], select{
+    background:#0e1419;color:var(--text);border:1px solid #24323d;padding:8px 10px;border-radius:8px;width:100%}
+  .btn{cursor:pointer;padding:8px 12px;border-radius:10px;border:1px solid #29485a;background:#0e1d26;color:var(--text)}
+  .btn:hover{filter:brightness(1.15)} .btn.danger{border-color:#5a2937;background:#241016;color:#ffd8de}
+  .chart{width:100%;height:220px;background:#0f151a;border:1px solid #1c2a33;border-radius:12px}
+  footer{opacity:.6;font-size:12px;text-align:center;padding:24px}
+  .switch{position:relative;display:inline-block;width:52px;height:28px}
+  .switch input{display:none}
+  .slider{position:absolute;cursor:pointer;top:0;left:0;right:0;bottom:0;background:#26323b;transition:.2s;border-radius:28px}
+  .slider:before{position:absolute;content:"";height:22px;width:22px;left:4px;bottom:3px;background:#cfd8e3;transition:.2s;border-radius:50%}
+  input:checked + .slider{background:#00bf88} input:checked + .slider:before{transform:translateX(24px)}
+</style>
+</head>
+<body>
+  <header>
+    <div class="title">Tobi's Kamin Steuerung</div>
+    <div class="tabs">
+      <button class="tab active" data-tab="overview"><span>Übersicht</span></button>
+      <button class="tab" data-tab="kamin"><span>Kamin</span></button>
+      <button class="tab" data-tab="raum"><span>Raumluft</span></button>
+      <button class="tab" data-tab="brik"><span>Briketts</span></button>
+      <button class="tab" data-tab="stats"><span>Auswertung</span></button>
+      <button class="tab" data-tab="service"><span>Service</span></button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ÜBERSICHT -->
+    <section id="tab-overview" class="panel grid g2">
+      <div>
+        <h2>Aktuelle Werte</h2>
+        <div class="kv"><div>Innen&nbsp;[°C]</div><div class="badge" id="v_aussen">--</div></div>
+        <div class="kv"><div>Puffer&nbsp;[°C]</div><div class="badge" id="v_puffer">--</div></div>
+        <div class="kv"><div>Datum &amp; Uhrzeit</div><div class="badge" id="v_time">--</div></div>
+        <div class="kv"><div>Pumpe</div><div class="row"><div class="led off" id="led_pumpe"></div><div id="txt_pumpe" class="muted">Aus</div></div></div>
+      </div>
+
+      <div>
+        <h2>Jahreszeit & Kamin</h2>
+        <div class="grid g2">
+          <div class="panel">
+            <div class="kv"><div>Jahreszeit</div><div class="badge" id="v_season">--</div></div>
+            <div class="center" style="margin-top:10px">
+              <img id="img_season" class="season" src="" alt="Season">
+            </div>
+          </div>
+          <div class="panel center">
+            <img id="img_kamin_over" class="kamin-img" src="" alt="Kamin">
+          </div>
+        </div>
+        <div class="panel center" style="margin-top:12px">
+          <div class="gauge"><canvas id="g_puffer" width="220" height="130"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Wetter Brigachtal -->
+      <div class="panel" style="grid-column:1 / -1">
+        <h2>Wetter Brigachtal (3 Tage)</h2>
+        <div id="wx-wrap" style="display:flex;justify-content:center;">
+          <div id="wcom-79ebcf0001c98f6f443a66da441acdff"
+               class="wcom-default w300x250"
+               style="width:300px;height:250px;border:1px solid #e9ffe9;background:#000;border-radius:10px;color:#03ff00;">
+            <link rel="stylesheet" href="//cs3.wettercomassets.com/woys/5/css/w.css" media="all">
+            <div class="wcom-city">
+              <a style="color:#03ff00" href="https://www.wetter.com/deutschland/brigachtal/DE0001552.html"
+                 target="_blank" rel="nofollow" title="Wetter Brigachtal">Wetter Brigachtal</a>
+            </div>
+            <div id="wcom-79ebcf0001c98f6f443a66da441acdff-weather"></div>
+          </div>
+        </div>
+      </div>
+      <!-- Ende Wetter -->
+    </section>
+
+    <!-- KAMIN -->
+    <section id="tab-kamin" class="panel grid g3" style="display:none">
+      <div class="panel center" style="grid-column:1/-1">
+        <img id="img_kamin" class="kamin-img" src="" alt="Kamin">
+      </div>
+      <!-- Gauges -->
+      <div class="center panel"><div class="gauge"><canvas id="g_kamin" width="220" height="130"></canvas></div></div>
+      <div class="center panel"><div class="gauge"><canvas id="g_aussen" width="220" height="130"></canvas></div></div>
+      <div class="center panel"><div class="gauge"><canvas id="g_innen" width="220" height="130"></canvas></div></div>
+      <div class="center panel"><div class="gauge"><canvas id="g_vorlauf" width="220" height="130"></canvas></div></div>
+      <div class="center panel"><div class="gauge"><canvas id="g_rueck" width="220" height="130"></canvas></div></div>
+      <div class="center panel"><div class="gauge"><canvas id="g_heizvor" width="220" height="130"></canvas></div></div>
+
+      <!-- Fühlerwerte-Liste -->
+      <div class="panel" style="grid-column:1/-1">
+        <h2>Fühlerwerte</h2>
+        <div class="grid g3">
+          <div class="kv"><div>Kamin [°C]</div><div class="badge" id="t_kamin">--</div></div>
+          <div class="kv"><div>Innen [°C]</div><div class="badge" id="t_aussen">--</div></div>
+          <div class="kv"><div>Innen [°C]</div><div class="badge" id="t_innen">--</div></div>
+          <div class="kv"><div>Vorlauf [°C]</div><div class="badge" id="t_vorlauf">--</div></div>
+          <div class="kv"><div>Rücklauf [°C]</div><div class="badge" id="t_rueck">--</div></div>
+          <div class="kv"><div>Heiz-Vorlauf [°C]</div><div class="badge" id="t_heizvor">--</div></div>
+          <div class="kv"><div>Puffer [°C]</div><div class="badge" id="t_puffer">--</div></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Pumpenstatus</h2>
+        <div class="row">
+          <div class="led off" id="led_pumpe2"></div>
+          <div id="txt_pumpe2" class="muted">Aus</div>
+          <img id="gif_pumpe" src="" style="height:36px;margin-left:10px;border-radius:6px;border:1px solid #1f2b34" alt="Pumpe">
+        </div>
+      </div>
+    </section>
+
+    <!-- RAUMLUFT -->
+    <section id="tab-raum" class="panel grid g2" style="display:none">
+      <div class="panel">
+        <h2>Außen (BME außen vom Mega)</h2>
+        <div class="kv"><div>Temperatur [°C]</div><div class="badge" id="v_aussen2">--</div></div>
+      </div>
+      <div class="panel">
+        <h2>Innen (BME innen vom Mega)</h2>
+        <div class="kv"><div>Temperatur [°C]</div><div class="badge" id="v_innen2">--</div></div>
+      </div>
+      <div class="panel">
+        <h2>Lüfter-Relais</h2>
+        <div class="row">
+          <div class="led off" id="led_luefter"></div>
+          <div id="txt_luefter" class="muted">Aus</div>
+          <img id="gif_luefter" src="" style="height:36px;margin-left:10px;border-radius:6px;border:1px solid #1f2b34" alt="Lüfter">
+        </div>
+      </div>
+    </section>
+
+    <!-- BRIKETTS -->
+    <section id="tab-brik" class="panel" style="display:none">
+      <h2>Briketts Verwaltung</h2>
+      <div class="grid g2">
+        <div class="panel">
+          <h3>Tages- & Nachtbriketts einfügen</h3>
+          <div class="row">
+            <div class="box col">
+              <div class="muted">Tagesbriketts (+Stück)</div>
+              <input id="in_day_add" type="number" min="0" step="1" value="">
+              <button class="btn" onclick="addDay()">Hinzufügen</button>
+            </div>
+            <div class="box col">
+              <div class="muted">Nachtbriketts (+Stück)</div>
+              <input id="in_night_add" type="number" min="0" step="1" value="">
+              <button class="btn" onclick="addNight()">Hinzufügen</button>
+            </div>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button class="btn" onclick="resetSinceMidnight()">Zähler seit Mitternacht zurücksetzen</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3>Verbrauch seit Mitternacht</h3>
+          <div class="kv"><div>Tagesbriketts</div><div class="badge" id="v_day_cnt">0 Stk</div></div>
+          <div class="kv"><div>Nachtbriketts</div><div class="badge" id="v_night_cnt">0 Stk</div></div>
+          <div class="kv"><div>Gesamt (Stk)</div><div class="badge" id="v_total_cnt">0 Stk</div></div>
+          <div class="kv"><div>Gesamt (kg)</div><div class="badge" id="v_total_kg">0.0 kg</div></div>
+          <div class="kv"><div>Gesamt (kWh)</div><div class="badge" id="v_total_kwh">0.0 kWh</div></div>
+          <div class="muted" style="margin-top:8px">Faktoren unten im Skript konfigurierbar.</div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:12px">
+        <h3>Lagerbestand</h3>
+        <div class="grid g2">
+          <div class="panel">
+            <h4>Tagesbriketts – Lager</h4>
+            <div class="row">
+              <div class="box col">
+                <div class="muted">Neuer Lagerwert (kg)</div>
+                <input id="in_stock_day_kg" type="number" min="0" step="1" value="">
+                <button class="btn" onclick="setStockDayKg()">Speichern</button>
+              </div>
+            </div>
+            <div class="kv"><div>Rest (kg)</div><div class="badge" id="v_stock_day_kg">0.0 kg</div></div>
+            <div class="kv"><div>Rest (Stk)</div><div class="badge" id="v_stock_day_stk">0 Stk</div></div>
+            <div class="kv"><div>Rest (kWh)</div><div class="badge" id="v_stock_day_kwh">0.0 kWh</div></div>
+          </div>
+
+          <div class="panel">
+            <h4>Nachtbriketts – Lager</h4>
+            <div class="row">
+              <div class="box col">
+                <div class="muted">Neuer Lagerwert (kg)</div>
+                <input id="in_stock_night_kg" type="number" min="0" step="1" value="">
+                <button class="btn" onclick="setStockNightKg()">Speichern</button>
+              </div>
+            </div>
+            <div class="kv"><div>Rest (kg)</div><div class="badge" id="v_stock_night_kg">0.0 kg</div></div>
+            <div class="kv"><div>Rest (Stk)</div><div class="badge" id="v_stock_night_stk">0 Stk</div></div>
+            <div class="kv"><div>Rest (kWh)</div><div class="badge" id="v_stock_night_kwh">0.0 kWh</div></div>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-top:10px">
+          <h4>Gesamt Lager (Tages+Nacht)</h4>
+          <div class="grid g3">
+            <div class="panel"><div class="kv"><div>Gesamt (kg)</div><div class="badge" id="v_stock_total_kg">0.0 kg</div></div></div>
+            <div class="panel"><div class="kv"><div>Gesamt (Stk)</div><div class="badge" id="v_stock_total_stk">0 Stk</div></div></div>
+            <div class="panel"><div class="kv"><div>Gesamt (kWh)</div><div class="badge" id="v_stock_total_kwh">0.0 kWh</div></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- AUSWERTUNG -->
+    <section id="tab-stats" class="panel" style="display:none">
+      <h2>Auswertung</h2>
+      <div class="grid g2">
+        <div class="panel">
+          <h3>Letzte Werte (Min/Ø/Max)</h3>
+          <div class="kv"><div>Puffer [°C]</div><div class="badge" id="agg_puffer">--/--/--</div></div>
+          <div class="kv"><div>Kamin [°C]</div><div class="badge" id="agg_kamin">--/--/--</div></div>
+          <div class="kv"><div>Außen [°C]</div><div class="badge" id="agg_aussen">--/--/--</div></div>
+          <div class="kv"><div>Innen [°C]</div><div class="badge" id="agg_innen">--/--/--</div></div>
+          <div class="kv"><div>Vorlauf [°C]</div><div class="badge" id="agg_vorlauf">--/--/--</div></div>
+          <div class="kv"><div>Rücklauf [°C]</div><div class="badge" id="agg_rueck">--/--/--</div></div>
+          <div class="kv"><div>Heiz-Vorlauf [°C]</div><div class="badge" id="agg_heizvor">--/--/--</div></div>
+        </div>
+
+        <div class="panel">
+          <h3>Erzeugte Energie (Schätzung)</h3>
+          <p class="muted">Wenn Kamin <b>an</b> ist (≥35 °C), summiere Zunahmen der Puffer-Temp × <code>PUFFER_KWH_PER_K</code>.</p>
+          <div class="kv"><div>Kamin aktuell</div><div class="badge" id="v_kamin_now">--</div></div>
+          <div class="kv"><div>Summe kWh (Session)</div><div class="badge" id="v_kwh_sum">0.00</div></div>
+          <div class="kv"><div>Letzter Anstieg [°C]</div><div class="badge" id="v_dT_last">0.0</div></div>
+        </div>
+
+        <div class="panel" style="grid-column:1/-1">
+          <h3>Verlauf (Puffer/Kamin)</h3>
+          <canvas id="chart" class="chart"></canvas>
+        </div>
+
+        <!-- Persistente Speicherung & Rollups -->
+        <div class="panel">
+          <h3>Aufzeichnung & Export</h3>
+          <div class="row">
+            <label class="switch" title="Aufzeichnung lokal im Browser">
+              <input id="log_enabled" type="checkbox">
+              <span class="slider"></span>
+            </label>
+            <span class="muted">Aufzeichnung (lokal)</span>
+            <button class="btn" onclick="logFlushNow()">Jetzt speichern</button>
+            <button class="btn" onclick="exportCSV()">CSV exportieren</button>
+            <button class="btn danger" onclick="clearLog()">Daten löschen</button>
+          </div>
+          <p class="muted" style="margin-top:8px">Speichert im Minutentakt Durchschnittswerte. Nur dieser Browser/PC.</p>
+          <div class="kv"><div>Gespeicherte Einträge</div><div class="badge" id="log_count">0</div></div>
+          <div class="kv"><div>Letzte Speicherung</div><div class="badge" id="log_last">–</div></div>
+        </div>
+
+        <div class="panel">
+          <h3>Rollup – Woche</h3>
+          <div class="kv"><div>Zeitraum (ISO-Woche)</div><div class="badge" id="ru_week_label">--</div></div>
+          <div class="kv"><div>Puffer [°C] Min/Ø/Max</div><div class="badge" id="ru_week_puffer">--/--/--</div></div>
+          <div class="kv"><div>Kamin [°C] Min/Ø/Max</div><div class="badge" id="ru_week_kamin">--/--/--</div></div>
+          <div class="kv"><div>Erzeugte kWh (Schätzung)</div><div class="badge" id="ru_week_kwh">0.00</div></div>
+        </div>
+
+        <div class="panel">
+          <h3>Rollup – Monat</h3>
+          <div class="kv"><div>Zeitraum</div><div class="badge" id="ru_month_label">--</div></div>
+          <div class="kv"><div>Puffer [°C] Min/Ø/Max</div><div class="badge" id="ru_month_puffer">--/--/--</div></div>
+          <div class="kv"><div>Kamin [°C] Min/Ø/Max</div><div class="badge" id="ru_month_kamin">--/--/--</div></div>
+          <div class="kv"><div>Erzeugte kWh (Schätzung)</div><div class="badge" id="ru_month_kwh">0.00</div></div>
+        </div>
+
+        <div class="panel">
+          <h3>Rollup – Jahr</h3>
+          <div class="kv"><div>Zeitraum</div><div class="badge" id="ru_year_label">--</div></div>
+          <div class="kv"><div>Puffer [°C] Min/Ø/Max</div><div class="badge" id="ru_year_puffer">--/--/--</div></div>
+          <div class="kv"><div>Kamin [°C] Min/Ø/Max</div><div class="badge" id="ru_year_kamin">--/--/--</div></div>
+          <div class="kv"><div>Erzeugte kWh (Schätzung)</div><div class="badge" id="ru_year_kwh">0.00</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SERVICE (wie zuvor, mit PIN) -->
+    <section id="tab-service" class="panel" style="display:none">
+      <h2>Service & Wartung</h2>
+
+      <div id="svc-locked">
+        <p class="muted">Zugang geschützt. Bitte PIN eingeben.</p>
+        <div class="row">
+          <input id="svc-pin" type="password" placeholder="PIN">
+          <button class="btn" onclick="unlockService()">Freischalten</button>
+        </div>
+        <p id="svc-msg" class="muted" style="margin-top:6px;"></p>
+      </div>
+
+      <div id="svc-body" style="display:none">
+        <div class="grid g2">
+          <div class="panel">
+            <h3>Sensoren (Live)</h3>
+            <div class="kv"><div>Außen [°C]</div><div class="badge" id="svc_aussen">--</div></div>
+            <div class="kv"><div>Innen [°C]</div><div class="badge" id="svc_innen">--</div></div>
+            <div class="kv"><div>Kamin [°C]</div><div class="badge" id="svc_kamin">--</div></div>
+            <div class="kv"><div>Puffer [°C]</div><div class="badge" id="svc_puffer">--</div></div>
+            <div class="kv"><div>Vorlauf [°C]</div><div class="badge" id="svc_vorlauf">--</div></div>
+            <div class="kv"><div>Rücklauf [°C]</div><div class="badge" id="svc_rueck">--</div></div>
+            <div class="kv"><div>Heiz-Vorlauf [°C]</div><div class="badge" id="svc_heizvor">--</div></div>
+            <details style="margin-top:8px">
+              <summary>Rohdaten (JSON)</summary>
+<pre id="svc_json" style="white-space:pre-wrap; font-size:12px; background:#0e1419; border:1px solid #1f2b34; padding:8px; border-radius:8px;"></pre>
+            </details>
+          </div>
+
+          <div class="panel">
+            <h3>Relais & LEDs schalten</h3>
+            <div class="kv">
+              <div>Pumpe</div>
+              <label class="switch">
+                <input id="sw_pumpe" type="checkbox" onchange="setRelay('pumpe', this.checked)">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="kv">
+              <div>Lüfter</div>
+              <label class="switch">
+                <input id="sw_luefter" type="checkbox" onchange="setRelay('luefter', this.checked)">
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <h4 style="margin-top:14px">Direkte Pin-Steuerung</h4>
+            <div class="row">
+              <input id="pin_name" type="text" placeholder="target/pin z.B. D6 oder led1">
+              <select id="pin_val">
+                <option value="1">AN (HIGH)</option>
+                <option value="0">AUS (LOW)</option>
+                <option value="pulse">Puls 500ms</option>
+              </select>
+              <button class="btn" onclick="setPin()">Senden</button>
+            </div>
+            <p class="muted" style="margin-top:8px">
+              Erwartete API (am D1 Mini): <code>/ctrl?target=pumpe&state=1</code>,
+              <code>/ctrl?target=luefter&state=0</code>,
+              <code>/pin?name=D6&value=1</code> bzw. <code>pulse</code>.
+            </p>
+            <p id="svc_api_msg" class="muted"></p>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:12px">
+          <button class="btn danger" onclick="lockService()">Sperren</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>© <span id="year"></span> Tobi — Kaminsteuerung</footer>
+
+<!-- wetter.com Script EINMAL laden -->
+<script src="//cs3.wettercomassets.com/woys/5/js/w.js"></script>
+
+<script>
+/* ======== Einstellungen ======== */
+const SERVICE_PIN = "1803";
+const PUFFER_KWH_PER_K = 0.10;
+const LOG_FLUSH_SEC = 60; // Sammle Messpunkte und schreibe einmal pro Minute
+const LOG_KEY = "kamin_hist_log_v1"; // Storage-Key
+
+/* ======== Medien ======== */
+const SEASON_IMAGES = { winter:"winter.jpg", fruehling:"fruehling.jpg", sommer:"sommer.jpg", herbst:"herbst.jpg" };
+const GIFS = {
+  kamin_on:"kamin_on.gif", kamin_off:"kamin_off.png",
+  pumpe_on:"pump_on.gif",  pumpe_off:"pumpe_off.png",
+  luefter_on:"fan_on.gif", luefter_off:"fan_off.png"
+};
+
+/* ======== Brikett-Faktoren ======== */
+const KG_PER_STK_DAY   = 10/6;   // ≈1.6667 kg/Stk
+const KG_PER_STK_NIGHT = 10/12;  // ≈0.8333 kg/Stk
+const KWH_PER_KG_DAY   = 4.8;
+const KWH_PER_KG_NIGHT = 5.0;
+
+/* ======== UI Tabs ======== */
+document.querySelectorAll('.tab').forEach(b=>{
+  b.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active');
+    const t=b.dataset.tab;
+    ['overview','kamin','raum','brik','stats','service'].forEach(id=>{
+      document.getElementById('tab-'+id).style.display=(id===t)?'':'none';
+    });
+  });
+});
+
+/* ======== Uhr/Datum & Saison ======== */
+function updateClockAndSeason(){
+  const now=new Date();
+  document.getElementById('v_time').textContent=now.toLocaleDateString()+" "+now.toLocaleTimeString();
+  document.getElementById('year').textContent=now.getFullYear();
+  const m=now.getMonth()+1;
+  let season='winter'; if(m>=3&&m<=5)season='fruehling'; else if(m>=6&&m<=8)season='sommer'; else if(m>=9&&m<=11)season='herbst';
+  document.getElementById('v_season').textContent=season.charAt(0).toUpperCase()+season.slice(1);
+  document.getElementById('img_season').src=SEASON_IMAGES[season]||'';
+}
+setInterval(updateClockAndSeason,1000); updateClockAndSeason();
+
+/* ======== Gauge ======== */
+function drawGauge(canvasId,value,min=0,max=100,label=""){
+  const c=document.getElementById(canvasId); if(!c) return;
+  const ctx=c.getContext('2d'); ctx.clearRect(0,0,c.width,c.height);
+  const w=c.width,h=c.height,cx=w/2,cy=h*0.95,r=Math.min(w/2-10,h-10);
+  const start=Math.PI,end=2*Math.PI;
+  ctx.lineWidth=14; ctx.strokeStyle="#1f2b34"; ctx.beginPath(); ctx.arc(cx,cy,r*0.8,start,end); ctx.stroke();
+  const v=isFinite(value)?Math.max(min,Math.min(max,value)):min, p=(v-min)/(max-min);
+  ctx.strokeStyle="#00ffbf"; ctx.beginPath(); ctx.arc(cx,cy,r*0.8,start+p*Math.PI,start); ctx.stroke();
+  ctx.fillStyle="#dfffe0"; ctx.font="16px system-ui"; ctx.textAlign="center";
+  ctx.fillText(label,cx,h-48); ctx.font="20px system-ui"; ctx.fillText(isFinite(value)?(value.toFixed(1)+" °C"):"--",cx,h-22);
+}
+
+/* ======== Briketts Storage ======== */
+const store={read(k,d){try{return JSON.parse(localStorage.getItem(k)??JSON.stringify(d));}catch(e){return d;}}, write(k,v){localStorage.setItem(k,JSON.stringify(v));}};
+let dayCnt=store.read("dayCnt",0), nightCnt=store.read("nightCnt",0);
+let stockDayKg=store.read("stockDayKg",0), stockNightKg=store.read("stockNightKg",0);
+
+function refreshBriketts(){
+  const dayKg = dayCnt*KG_PER_STK_DAY, nightKg = nightCnt*KG_PER_STK_NIGHT, totalKg = dayKg+nightKg;
+  const dayKwh=dayKg*KWH_PER_KG_DAY, nightKwh=nightKg*KWH_PER_KG_NIGHT, totalKwh=dayKwh+nightKwh;
+  document.getElementById('v_day_cnt').textContent   = `${dayCnt} Stk`;
+  document.getElementById('v_night_cnt').textContent = `${nightCnt} Stk`;
+  document.getElementById('v_total_cnt').textContent = `${dayCnt+nightCnt} Stk`;
+  document.getElementById('v_total_kg').textContent  = `${totalKg.toFixed(1)} kg`;
+  document.getElementById('v_total_kwh').textContent = `${totalKwh.toFixed(1)} kWh`;
+
+  const restDayKg=Math.max(0,stockDayKg-dayKg), restNightKg=Math.max(0,stockNightKg-nightKg);
+  const restDayStk=Math.floor(restDayKg/KG_PER_STK_DAY), restNightStk=Math.floor(restNightKg/KG_PER_STK_NIGHT);
+  const restDayKwh=restDayKg*KWH_PER_KG_DAY, restNightKwh=restNightKg*KWH_PER_KG_NIGHT;
+
+  document.getElementById('v_stock_day_kg').textContent  = `${restDayKg.toFixed(1)} kg`;
+  document.getElementById('v_stock_day_stk').textContent = `${restDayStk} Stk`;
+  document.getElementById('v_stock_day_kwh').textContent = `${restDayKwh.toFixed(1)} kWh`;
+  document.getElementById('v_stock_night_kg').textContent  = `${restNightKg.toFixed(1)} kg`;
+  document.getElementById('v_stock_night_stk').textContent = `${restNightStk} Stk`;
+  document.getElementById('v_stock_night_kwh').textContent = `${restNightKwh.toFixed(1)} kWh`;
+
+  const restTotalKg=restDayKg+restNightKg, restTotalStk=restDayStk+restNightStk, restTotalKwh=restDayKwh+restNightKwh;
+  document.getElementById('v_stock_total_kg').textContent  = `${restTotalKg.toFixed(1)} kg`;
+  document.getElementById('v_stock_total_stk').textContent = `${restTotalStk} Stk`;
+  document.getElementById('v_stock_total_kwh').textContent = `${restTotalKwh.toFixed(1)} kWh`;
+}
+function addDay(){ const el=document.getElementById('in_day_add'); const v=+el.value||0; if(v>0) dayCnt+=v; store.write("dayCnt",dayCnt); el.value=""; refreshBriketts();}
+function addNight(){ const el=document.getElementById('in_night_add'); const v=+el.value||0; if(v>0) nightCnt+=v; store.write("nightCnt",nightCnt); el.value=""; refreshBriketts();}
+function resetSinceMidnight(){ dayCnt=0; nightCnt=0; store.write("dayCnt",0); store.write("nightCnt",0); refreshBriketts();}
+function setStockDayKg(){ const el=document.getElementById('in_stock_day_kg'); const v=+el.value||0; stockDayKg=v; store.write("stockDayKg",stockDayKg); el.value=""; refreshBriketts(); }
+function setStockNightKg(){ const el=document.getElementById('in_stock_night_kg'); const v=+el.value||0; stockNightKg=v; store.write("stockNightKg",stockNightKg); el.value=""; refreshBriketts(); }
+refreshBriketts();
+
+/* ======== Live-Chart & Session-Aggregate ======== */
+let history=[]; const HIST_MAX=120;
+let lastPuffer=NaN, kwhSum=0, lastDT=0;
+function agg(vals){ const a=vals.filter(x=>isFinite(x)); if(!a.length) return "--/--/--"; const min=Math.min(...a), max=Math.max(...a), avg=a.reduce((s,v)=>s+v,0)/a.length; return `${min.toFixed(1)}/${avg.toFixed(1)}/${max.toFixed(1)}`; }
+function drawChart(){
+  const c=document.getElementById('chart'); if(!c) return; const ctx=c.getContext('2d');
+  const w=c.clientWidth,h=c.clientHeight; if(c.width!==w)c.width=w; if(c.height!==h)c.height=h; ctx.clearRect(0,0,c.width,c.height);
+  const dataP=history.map(p=>p.puffer).filter(Number.isFinite), dataK=history.map(p=>p.kamin).filter(Number.isFinite);
+  if(!dataP.length && !dataK.length) return;
+  const min=Math.min(...[...dataP,...dataK]), max=Math.max(...[...dataP,...dataK]); const pad=4,yMin=min-1,yMax=max+1; const N=history.length;
+  const y=v=>h-((v-yMin)/(yMax-yMin))*(h-pad*2)-pad, x=i=>pad+(i/(Math.max(1,N-1)))*(w-pad*2);
+  ctx.strokeStyle="#1f2b34"; ctx.lineWidth=1;
+  for(let i=0;i<5;i++){ const yy=pad+i*(h-pad*2)/4; ctx.beginPath(); ctx.moveTo(pad,yy); ctx.lineTo(w-pad,yy); ctx.stroke(); }
+  function line(arr,color){ ctx.beginPath(); arr.forEach((v,i)=>{ const p=history[i]; if(!p||!isFinite(v))return; const xx=x(i),yy=y(v); if(i===0)ctx.moveTo(xx,yy); else ctx.lineTo(xx,yy); }); ctx.strokeStyle=color; ctx.lineWidth=2; ctx.stroke(); }
+  line(history.map(p=>p.puffer),"#00ffbf"); line(history.map(p=>p.kamin),"#7aa0ff");
+  ctx.fillStyle="#dfffe0"; ctx.font="12px system-ui"; ctx.fillText("Puffer", pad+8, pad+16); ctx.fillText("Kamin", pad+68, pad+16);
+}
+
+/* ======== /data Polling ======== */
+async function poll(){
+  try{
+    const r=await fetch('/data',{cache:'no-store'}); if(!r.ok) throw new Error(r.status);
+    const d=await r.json(); applyData(d);
+  }catch(e){/* offline */}
+}
+setInterval(poll,1500); poll();
+
+function applyData(d){
+  d=d||{};
+  const aussen=+(d.aussen??NaN), innen=+(d.innen??NaN), kamin=+(d.kamin??NaN), vorlauf=+(d.vorlauf??NaN), rueck=+(d.ruecklauf??NaN), puffer=+(d.puffer??NaN), heizvor=+(d.heizungsvorlauf??d.heiz_vorlauf??d.heizVorlauf??NaN);
+  const pumpe=(d.pumpe|0), luefter=(d.luefter|0);
+
+  // Übersicht
+  document.getElementById('v_aussen').textContent=isFinite(aussen)?aussen.toFixed(1):"--";
+  document.getElementById('v_puffer').textContent=isFinite(puffer)?puffer.toFixed(1):"--";
+  document.getElementById('led_pumpe').className='led '+(pumpe?'ok':'off');
+  document.getElementById('txt_pumpe').textContent=pumpe?'An':'Aus';
+
+  // Kamin
+  const overImg=(kamin>=26)?GIFS.kamin_on:GIFS.kamin_off;
+  document.getElementById('img_kamin_over').src=overImg;
+  document.getElementById('img_kamin').src=(kamin>=35)?GIFS.kamin_on:GIFS.kamin_off;
+
+  drawGauge('g_puffer', isFinite(puffer)?puffer:0, 0, 90, 'Puffer');
+  drawGauge('g_kamin',  isFinite(kamin)?kamin:0, 0, 90, 'Kamin');
+  drawGauge('g_aussen', isFinite(aussen)?aussen:0, -20, 45, 'Außen');
+  drawGauge('g_innen',  isFinite(innen)?innen:0, 0, 40, 'Innen');
+  drawGauge('g_vorlauf',isFinite(vorlauf)?vorlauf:0, 0, 90, 'Vorlauf');
+  drawGauge('g_rueck',  isFinite(rueck)?rueck:0, 0, 90, 'Rücklauf');
+  drawGauge('g_heizvor',isFinite(heizvor)?heizvor:0, 0, 90, 'Heiz-Vorlauf');
+
+  // Fühlerliste
+  const set=(id,val)=>document.getElementById(id).textContent=isFinite(val)?val.toFixed(1):"--";
+  set('t_kamin',kamin); set('t_aussen',aussen); set('t_innen',innen); set('t_vorlauf',vorlauf); set('t_rueck',rueck); set('t_heizvor',heizvor); set('t_puffer',puffer);
+
+  // Raumluft
+  document.getElementById('v_aussen2').textContent=isFinite(aussen)?aussen.toFixed(1):"--";
+  document.getElementById('v_innen2').textContent =isFinite(innen)?innen.toFixed(1):"--";
+  document.getElementById('led_luefter').className='led '+(luefter?'ok':'off');
+  document.getElementById('txt_luefter').textContent=luefter?'An':'Aus';
+  document.getElementById('gif_pumpe').src=pumpe?(GIFS.pumpe_on||''):(GIFS.pumpe_off||'');
+  document.getElementById('gif_luefter').src=luefter?(GIFS.luefter_on||''):(GIFS.luefter_off||'');
+
+  // History (Session)
+  const point={t:Date.now(), puffer, kamin, aussen, innen, vorlauf, rueck, heizvor};
+  history.push(point); if(history.length>HIST_MAX) history.shift();
+  const get=(k)=>history.map(x=>x[k]);
+  document.getElementById('agg_puffer').textContent=agg(get('puffer'));
+  document.getElementById('agg_kamin').textContent =agg(get('kamin'));
+  document.getElementById('agg_aussen').textContent=agg(get('aussen'));
+  document.getElementById('agg_innen').textContent =agg(get('innen'));
+  document.getElementById('agg_vorlauf').textContent=agg(get('vorlauf'));
+  document.getElementById('agg_rueck').textContent =agg(get('rueck'));
+  document.getElementById('agg_heizvor').textContent=agg(get('heizvor'));
+
+  // kWh Schätzung live
+  document.getElementById('v_kamin_now').textContent=isFinite(kamin)?kamin.toFixed(1):"--";
+  if(isFinite(puffer) && isFinite(lastPuffer) && kamin>=35 && puffer>lastPuffer){
+    lastDT=(puffer-lastPuffer); kwhSum += lastDT*PUFFER_KWH_PER_K;
+  }else{ lastDT=0; }
+  if(isFinite(puffer)) lastPuffer=puffer;
+  document.getElementById('v_dT_last').textContent=lastDT.toFixed(2);
+  document.getElementById('v_kwh_sum').textContent=kwhSum.toFixed(2);
+
+  drawChart();
+
+  // Service spiegeln
+  set('svc_aussen',aussen); set('svc_innen',innen); set('svc_kamin',kamin); set('svc_puffer',puffer); set('svc_vorlauf',vorlauf); set('svc_rueck',rueck); set('svc_heizvor',heizvor);
+  document.getElementById('svc_json').textContent = JSON.stringify(d,null,2);
+  const swP=document.getElementById('sw_pumpe'), swL=document.getElementById('sw_luefter');
+  if(swP) swP.checked=!!(d.pumpe|0);
+  if(swL) swL.checked=!!(d.luefter|0);
+
+  // -> an Aufzeichnungs-Puffer übergeben
+  logAccumulate(point);
+}
+
+/* ======== Wetter Widget ======== */
+(function initWetter(){ if(typeof _wcomWidget==='function'){ try{ _wcomWidget({id:'wcom-79ebcf0001c98f6f443a66da441acdff',location:'DE0001552',format:'300x250',type:'spaces'});}catch(e){} } else { setTimeout(initWetter,500); }})();
+
+/* ======== Service PIN ======== */
+function unlockService(){ const pin=document.getElementById('svc-pin').value.trim(); const msg=document.getElementById('svc-msg');
+  if(pin===SERVICE_PIN){ sessionStorage.setItem("svc_unlocked","1"); document.getElementById('svc-locked').style.display="none"; document.getElementById('svc-body').style.display=""; msg.textContent=""; }
+  else{ msg.textContent="Falscher PIN."; } }
+function lockService(){ sessionStorage.removeItem("svc_unlocked"); document.getElementById('svc-body').style.display="none"; document.getElementById('svc-locked').style.display=""; document.getElementById('svc-pin').value=""; }
+(function(){ if(sessionStorage.getItem("svc_unlocked")==="1"){ document.getElementById('svc-locked').style.display="none"; document.getElementById('svc-body').style.display=""; }})();
+
+/* ======== Relais/Pins ======== */
+async function setRelay(target,on){ const url=`/ctrl?target=${encodeURIComponent(target)}&state=${on?1:0}`; try{ const r=await fetch(url,{method:'POST'}); document.getElementById('svc_api_msg').textContent=r.ok?`OK: ${url}`:`Fehler: ${r.status}`;}catch(e){document.getElementById('svc_api_msg').textContent='Netzwerkfehler';}}
+async function setPin(){ const name=document.getElementById('pin_name').value.trim(); const val=document.getElementById('pin_val').value; if(!name) return; const url=`/pin?name=${encodeURIComponent(name)}&value=${encodeURIComponent(val)}`; try{ const r=await fetch(url,{method:'POST'}); document.getElementById('svc_api_msg').textContent=r.ok?`OK: ${url}`:`Fehler: ${r.status}`;}catch(e){document.getElementById('svc_api_msg').textContent='Netzwerkfehler';}}
+
+/* ======== Persistente Aufzeichnung (localStorage) ======== */
+const logState = {
+  enabled: JSON.parse(localStorage.getItem("log_enabled") ?? "true"),
+  buf: [], lastFlush: 0, // Puffer für Sekundenwerte
+};
+document.getElementById('log_enabled').checked = !!logState.enabled;
+document.getElementById('log_enabled').addEventListener('change', (e)=>{
+  logState.enabled = e.target.checked;
+  localStorage.setItem("log_enabled", JSON.stringify(logState.enabled));
+});
+
+function readLog(){ try{ return JSON.parse(localStorage.getItem(LOG_KEY) || "[]"); }catch(e){ return []; } }
+function writeLog(arr){ localStorage.setItem(LOG_KEY, JSON.stringify(arr)); document.getElementById('log_count').textContent = String(arr.length); }
+function updateLogMeta(ts){ document.getElementById('log_last').textContent = ts ? new Date(ts).toLocaleString() : '–'; }
+
+function logAccumulate(point){
+  if(!logState.enabled) return;
+  // gleiche Struktur, aber runde Werte auf 0.1°C
+  const snap = {
+    t: point.t,
+    puffer: isFinite(point.puffer)? +point.puffer.toFixed(1) : null,
+    kamin:  isFinite(point.kamin)?  +point.kamin.toFixed(1)  : null,
+    aussen: isFinite(point.aussen)? +point.aussen.toFixed(1) : null,
+    innen:  isFinite(point.innen)?  +point.innen.toFixed(1)  : null,
+    vorlauf:isFinite(point.vorlauf)?+point.vorlauf.toFixed(1): null,
+    rueck:  isFinite(point.rueck)?  +point.rueck.toFixed(1)  : null,
+    heizvor:isFinite(point.heizvor)?+point.heizvor.toFixed(1): null
+  };
+  logState.buf.push(snap);
+
+  const nowSec = Math.floor(Date.now()/1000);
+  if(logState.lastFlush===0) logState.lastFlush = nowSec;
+  if(nowSec - logState.lastFlush >= LOG_FLUSH_SEC){
+    logFlushNow();
+  }
+}
+
+function avgOf(arr, key){
+  const vals = arr.map(x=>x[key]).filter(v=>v!=null && isFinite(v));
+  if(!vals.length) return null;
+  return +((vals.reduce((s,v)=>s+v,0)/vals.length).toFixed(1));
+}
+
+function logFlushNow(){
+  if(!logState.buf.length) return;
+  const chunk = logState.buf.splice(0);
+  const tMid = Math.round((chunk[0].t + chunk[chunk.length-1].t)/2);
+  const rec = {
+    t: tMid,
+    puffer: avgOf(chunk,'puffer'),
+    kamin:  avgOf(chunk,'kamin'),
+    aussen: avgOf(chunk,'aussen'),
+    innen:  avgOf(chunk,'innen'),
+    vorlauf:avgOf(chunk,'vorlauf'),
+    rueck:  avgOf(chunk,'rueck'),
+    heizvor:avgOf(chunk,'heizvor')
+  };
+  const log = readLog(); log.push(rec); writeLog(log); updateLogMeta(rec.t);
+  logState.lastFlush = Math.floor(Date.now()/1000);
+  // Rollups neu berechnen
+  computeRollups();
+}
+
+function clearLog(){
+  if(!confirm("Alle gespeicherten Messwerte löschen?")) return;
+  localStorage.removeItem(LOG_KEY);
+  writeLog([]); updateLogMeta(0); computeRollups();
+}
+
+function exportCSV(){
+  const log = readLog();
+  const header = "timestamp,datetime,puffer,kamin,aussen,innen,vorlauf,rueck,heizvor\n";
+  const rows = log.map(r=>[
+    r.t, new Date(r.t).toISOString(),
+    r.puffer??"", r.kamin??"", r.aussen??"", r.innen??"", r.vorlauf??"", r.rueck??"", r.heizvor??""
+  ].join(","));
+  const csv = header + rows.join("\n");
+  const blob = new Blob([csv], {type:"text/csv;charset=utf-8;"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = "kamin_log.csv"; a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* ======== Rollups (Woche / Monat / Jahr) ======== */
+function isoWeekInfo(d){
+  // ISO-Woche: Donnerstag-Regel
+  const date=new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNum=(date.getUTCDay()||7); date.setUTCDate(date.getUTCDate()+4-dayNum);
+  const yearStart=new Date(Date.UTC(date.getUTCFullYear(),0,1));
+  const week=Math.ceil((((date - yearStart) / 86400000) + 1)/7);
+  return {week, year:date.getUTCFullYear()};
+}
+
+function rollupRange(filterFn){
+  const log = readLog().filter(r=>r && typeof r.t==="number");
+  const sub = log.filter(r=>filterFn(new Date(r.t)));
+  function mmm(arr,key){
+    const v = arr.map(x=>x[key]).filter(v=>v!=null && isFinite(v));
+    if(!v.length) return "--/--/--";
+    const mi=Math.min(...v), ma=Math.max(...v), av=v.reduce((s,x)=>s+x,0)/v.length;
+    return `${mi.toFixed(1)}/${av.toFixed(1)}/${ma.toFixed(1)}`;
+  }
+  // kWh grob: positive ΔPuffer * Faktor
+  let kwh=0;
+  for(let i=1;i<sub.length;i++){
+    const a=sub[i-1], b=sub[i];
+    if(a.puffer!=null && b.puffer!=null && b.puffer>a.puffer){
+      kwh += (b.puffer - a.puffer) * PUFFER_KWH_PER_K;
+    }
+  }
+  return { puffer:mmm(sub,'puffer'), kamin:mmm(sub,'kamin'), kwh:+kwh.toFixed(2), count:sub.length };
+}
+
+function computeRollups(){
+  const now=new Date();
+  // Woche (ISO derselben Woche)
+  const iw=isoWeekInfo(now);
+  const weekFilter=(d)=>{ const i=isoWeekInfo(d); return i.year===iw.year && i.week===iw.week; };
+  const rW=rollupRange(weekFilter);
+  document.getElementById('ru_week_label').textContent = `KW ${iw.week} / ${iw.year}`;
+  document.getElementById('ru_week_puffer').textContent= rW.puffer;
+  document.getElementById('ru_week_kamin').textContent = rW.kamin;
+  document.getElementById('ru_week_kwh').textContent  = rW.kwh.toFixed(2);
+
+  // Monat
+  const m=now.getMonth(), y=now.getFullYear();
+  const monthFilter=(d)=> d.getFullYear()===y && d.getMonth()===m;
+  const rM=rollupRange(monthFilter);
+  document.getElementById('ru_month_label').textContent = now.toLocaleString(undefined,{month:'long', year:'numeric'});
+  document.getElementById('ru_month_puffer').textContent= rM.puffer;
+  document.getElementById('ru_month_kamin').textContent = rM.kamin;
+  document.getElementById('ru_month_kwh').textContent  = rM.kwh.toFixed(2);
+
+  // Jahr
+  const yearFilter=(d)=> d.getFullYear()===y;
+  const rY=rollupRange(yearFilter);
+  document.getElementById('ru_year_label').textContent  = String(y);
+  document.getElementById('ru_year_puffer').textContent = rY.puffer;
+  document.getElementById('ru_year_kamin').textContent  = rY.kamin;
+  document.getElementById('ru_year_kwh').textContent    = rY.kwh.toFixed(2);
+
+  // Meta
+  document.getElementById('log_count').textContent = String(readLog().length);
+  const last = readLog().slice(-1)[0]; updateLogMeta(last?last.t:0);
+}
+// initial rechnen
+computeRollups();
+// alle 5min neu aufbauen (falls Browser offen bleibt)
+setInterval(computeRollups, 300000);
+
+/* ======== Footer ======== */
+document.getElementById('year').textContent=(new Date()).getFullYear();
+</script>
+</body>
+</html>
